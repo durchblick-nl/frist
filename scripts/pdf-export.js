@@ -613,6 +613,7 @@ const KuendigungPdfExport = {
         const { jsPDF } = window.jspdf || window;
         const doc = new jsPDF();
         const texts = this.getTexts(lang);
+        const eligibilityOnly = !data.terminationDate && data.eligibleFrom;
 
         const primaryColor = [63, 96, 111];
         const accentColor = [204, 92, 83];
@@ -643,9 +644,11 @@ const KuendigungPdfExport = {
         const inputLines = [
             [texts.contractType, data.contractType],
             [texts.noticePeriod, data.noticePeriod],
-            [texts.noticeDate, this.formatDate(data.noticeDate, lang)],
-            [texts.plannedDate, this.formatDate(data.plannedDate, lang)]
+            [texts.noticeDate, this.formatDate(data.noticeDate, lang)]
         ];
+        if (data.plannedDate) {
+            inputLines.push([texts.plannedDate, this.formatDate(data.plannedDate, lang)]);
+        }
 
         if (data.additionalInfo) {
             inputLines.push([texts.additionalInfo, data.additionalInfo]);
@@ -658,26 +661,38 @@ const KuendigungPdfExport = {
         y = this.addSectionHeader(doc, texts.result, y, primaryColor);
 
         doc.setFillColor(240, 248, 255);
-        doc.roundedRect(15, y, 180, 35, 3, 3, 'F');
+        if (eligibilityOnly) {
+            doc.roundedRect(15, y, 180, 22, 3, 3, 'F');
+            doc.setTextColor(...primaryColor);
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'bold');
+            doc.text(texts.eligibleFrom, 25, y + 8);
+            doc.setFontSize(12);
+            doc.setTextColor(0, 0, 0);
+            doc.text(this.formatDateFull(data.eligibleFrom, lang), 25, y + 16);
+            y += 32;
+        } else {
+            doc.roundedRect(15, y, 180, 35, 3, 3, 'F');
 
-        doc.setTextColor(...primaryColor);
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'bold');
-        doc.text(texts.latestNotice, 25, y + 8);
+            doc.setTextColor(...primaryColor);
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'bold');
+            doc.text(texts.latestNotice, 25, y + 8);
 
-        doc.setFontSize(12);
-        doc.setTextColor(...accentColor);
-        doc.text(this.formatDateFull(data.latestNoticeDate, lang), 25, y + 16);
+            doc.setFontSize(12);
+            doc.setTextColor(...accentColor);
+            doc.text(this.formatDateFull(data.latestNoticeDate, lang), 25, y + 16);
 
-        doc.setTextColor(...primaryColor);
-        doc.setFontSize(10);
-        doc.text(texts.terminationDate, 25, y + 25);
+            doc.setTextColor(...primaryColor);
+            doc.setFontSize(10);
+            doc.text(texts.terminationDate, 25, y + 25);
 
-        doc.setFontSize(12);
-        doc.setTextColor(0, 0, 0);
-        doc.text(this.formatDateFull(data.terminationDate, lang), 25, y + 33);
+            doc.setFontSize(12);
+            doc.setTextColor(0, 0, 0);
+            doc.text(this.formatDateFull(data.terminationDate, lang), 25, y + 33);
 
-        y += 45;
+            y += 45;
+        }
 
         // Hinweise falls vorhanden
         if (data.notes && data.notes.length > 0) {
@@ -699,7 +714,9 @@ const KuendigungPdfExport = {
         doc.text(texts.disclaimer, 15, y);
         doc.text('frist.ch - ' + texts.footerInfo, 15, y + 4);
 
-        const filename = `Kuendigung_${this.formatDateFile(data.terminationDate)}.pdf`;
+        const filename = eligibilityOnly
+            ? `Kuendigung_Pruefung_${this.formatDateFile(data.noticeDate)}.pdf`
+            : `Kuendigung_${this.formatDateFile(data.terminationDate)}.pdf`;
         doc.save(filename);
     },
 
@@ -765,6 +782,7 @@ const KuendigungPdfExport = {
                 result: 'Résultat',
                 latestNotice: 'Résiliation au plus tard le:',
                 terminationDate: 'Fin du contrat le:',
+                eligibleFrom: 'Droit de résiliation selon l’art. 89 LCA au plus tôt à partir du :',
                 notes: 'Remarques',
                 legalBasis: 'Base légale',
                 disclaimer: 'Ce document sert uniquement d\'orientation. Pas de conseil juridique.',
@@ -784,6 +802,7 @@ const KuendigungPdfExport = {
             result: 'Ergebnis',
             latestNotice: 'Kündigung spätestens am:',
             terminationDate: 'Vertragsende am:',
+            eligibleFrom: 'Kündigungsrecht nach Art. 89 VVG frühestens ab:',
             notes: 'Hinweise',
             legalBasis: 'Rechtliche Grundlagen',
             disclaimer: 'Dieses Dokument dient nur zur Orientierung. Keine Rechtsberatung.',

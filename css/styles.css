@@ -452,6 +452,38 @@
             border-radius: 6px;
         }
 
+        /* Cancellation warnings must remain readable inside the coloured result panel. */
+        .kuendigung-result .warning {
+            color: #333;
+            background-color: #fff5f5;
+        }
+        .kuendigung-result .result-table {
+            width: 100%;
+            table-layout: fixed;
+        }
+        .kuendigung-result .result-table td {
+            vertical-align: top;
+            overflow-wrap: anywhere;
+        }
+        .kuendigung-result .result-table td:first-child {
+            padding-right: 0.75rem;
+        }
+
+        @media (max-width: 600px) {
+            .kuendigung-result .result-table,
+            .kuendigung-result .result-table tbody,
+            .kuendigung-result .result-table tr,
+            .kuendigung-result .result-table td {
+                display: block;
+            }
+            .kuendigung-result .result-table tr {
+                margin-bottom: 0.65rem;
+            }
+            .kuendigung-result .result-table td:first-child {
+                padding-right: 0;
+            }
+        }
+
         .timeline-container {
             margin-top: 1.5rem;
         }
