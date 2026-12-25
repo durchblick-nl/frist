@@ -30,7 +30,10 @@ function loadBrowserScript(filename, lang = 'de') {
             }
             return elements.get(id);
         },
-        querySelector() { return { innerHTML: '' }; }
+        querySelector(selector) {
+            if (!elements.has(selector)) elements.set(selector, { innerHTML: '' });
+            return elements.get(selector);
+        }
     };
     const sandbox = {
         console,
@@ -41,7 +44,9 @@ function loadBrowserScript(filename, lang = 'de') {
     };
     sandbox.window.window = sandbox.window;
     vm.createContext(sandbox);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, filename), 'utf8'), sandbox);
+    for (const script of [].concat(filename)) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, script), 'utf8'), sandbox);
+    }
     return expression => vm.runInContext(expression, sandbox);
 }
 
@@ -280,6 +285,73 @@ assertEqual(
     termination("calculateTermination(new Date(2026,7,13), CONTRACT_TYPES.insurance_life, {contractStartDate:new Date(2025,7,13)}).timely"),
     true
 );
+assertEqual(
+    'Verfrühte Lebensversicherungskündigung hat kein berechnetes Vertragsende',
+    termination("calculateTermination(new Date(2026,11,14), CONTRACT_TYPES.insurance_life, {contractStartDate:new Date(2025,11,15)}).terminationDate"),
+    null
+);
+assertEqual(
+    'Frühester Zeitpunkt des Kündigungsrechts bleibt verfügbar',
+    formatDate(termination("calculateTermination(new Date(2026,11,14), CONTRACT_TYPES.insurance_life, {contractStartDate:new Date(2025,11,15)}).eligibleFrom")),
+    '2026-12-15'
+);
+
+// Exercise the form and the actual PDF renderer in both languages. Capture the
+// jsPDF text/filename calls rather than asserting against its binary encoding.
+for (const lang of ['de', 'fr']) {
+    const run = loadBrowserScript(['scripts/kuendigung.js', 'scripts/pdf-export.js'], lang);
+    run(`
+        let pdfText = [], pdfFilename = '';
+        var jspdf = window.jspdf = { jsPDF: class {
+            setFillColor() {} rect() {} roundedRect() {} setTextColor() {}
+            setFontSize() {} setFont() {}
+            text(value) { pdfText.push(...[].concat(value)); }
+            splitTextToSize(value) { return [value]; }
+            save(filename) { pdfFilename = filename; }
+        }};
+        document.getElementById('contractType').value = 'insurance_life';
+        document.getElementById('contractStartDate').value = '15.12.2025';
+        function submitNotice(day) {
+            document.getElementById('noticeDate').value = day + '.12.2026';
+            pdfText = [];
+            handleFormSubmit({preventDefault() {}});
+            exportPDF();
+        }
+    `);
+    // Run after a valid calculation too: stale PDF dates must not leak.
+    for (const day of ['15', '14', '16']) {
+        run(`submitNotice('${day}')`);
+        const early = day === '14';
+        assertEqual(`${lang}: ${day}.12.2026 result timeline`,
+            run("document.querySelector('.result-summary').innerHTML.includes('timeline-visual')"), !early);
+        assertEqual(`${lang}: ${day}.12.2026 eligibility label in UI`,
+            run("document.querySelector('.result-summary').innerHTML.includes(T.eligibleFrom)"), early);
+        assertEqual(`${lang}: ${day}.12.2026 warning in UI`,
+            run("document.querySelector('.result-summary').innerHTML.includes(T.lifeTooEarly)"), early);
+        assertEqual(`${lang}: ${day}.12.2026 eligibility label in PDF`,
+            run("pdfText.includes(KuendigungPdfExport.getTexts(LANG).eligibleFrom)"), early);
+        assertEqual(`${lang}: ${day}.12.2026 contractual end label in PDF`,
+            run("pdfText.includes(KuendigungPdfExport.getTexts(LANG).terminationDate)"), !early);
+        assertEqual(`${lang}: ${day}.12.2026 warning in PDF`,
+            run("pdfText.includes(T.lifeTooEarly)"), early);
+        assertEqual(`${lang}: ${day}.12.2026 date not mislabelled as desired input`,
+            run("pdfText.includes(KuendigungPdfExport.getTexts(LANG).plannedDate)"), false);
+        assertEqual(`${lang}: ${day}.12.2026 PDF result date`,
+            run(`pdfText.includes(KuendigungPdfExport.formatDateFull(new Date(2026,11,${early ? 15 : Number(day)}), LANG))`), true);
+        assertEqual(`${lang}: ${day}.12.2026 filename reflects status`,
+            run("pdfFilename.includes('_Pruefung_')"), early);
+    }
+    run(`
+        document.getElementById('contractType').value = 'work_year1';
+        document.getElementById('contractStartDate').value = '';
+        submitNotice('14');
+    `);
+    assertEqual(`${lang}: other contract retains normal PDF end`,
+        run("pdfText.includes(KuendigungPdfExport.getTexts(LANG).terminationDate)"), true);
+    assertEqual(`${lang}: other contract has no life-specific warning`,
+        run("pdfText.includes(T.lifeTooEarly)"), false);
+}
+
 assertEqual(
     'Grundversicherung nach Novemberfrist wechselt erst im Folgejahr',
     formatDate(termination("calculateTermination(new Date(2026,11,1), CONTRACT_TYPES.insurance_health_basic).terminationDate")),

@@ -21,6 +21,10 @@ const TRANSLATIONS = {
         targetEnd: 'Gewünschtes Vertragsende',
         latestNotice: 'Spätester Zugang für diesen Termin',
         earliestEnd: 'Frühester Beendigungstermin',
+        eligibleFrom: 'Kündigungsrecht nach Art. 89 VVG frühestens ab',
+        lifePeriod: 'Nach Ablauf eines Jahres',
+        lifeEligible: 'Das Kündigungsrecht nach Art. 89 VVG ist verfügbar.',
+        lifeTooEarly: 'Das Mindestjahr ist noch nicht abgelaufen. Eine vorzeitig zugegangene Kündigung wird nicht automatisch ab diesem Datum wirksam. Klären Sie mit dem Versicherer, ob und wann der Vertrag endet.',
         timely: 'Die Kündigung ist für den gewählten Termin rechtzeitig zugegangen.',
         late: 'Die Kündigung ist für den gewählten Termin verspätet. Der nächste mögliche Termin hängt vom Vertrag oder vom ortsüblichen Termin ab.',
         invalidOrder: 'Das Vertragsende muss nach dem Vertragsbeginn liegen; das Datum des Neubeginns beziehungsweise der Kündigung muss zeitlich plausibel sein.',
@@ -61,6 +65,10 @@ const TRANSLATIONS = {
         targetEnd: 'Fin de contrat souhaitée',
         latestNotice: 'Dernière réception pour ce terme',
         earliestEnd: 'Fin au plus tôt',
+        eligibleFrom: 'Droit de résiliation selon l’art. 89 LCA au plus tôt à partir du',
+        lifePeriod: 'Après une année',
+        lifeEligible: 'Le droit de résiliation selon l’art. 89 LCA est disponible.',
+        lifeTooEarly: 'L’année minimale n’est pas encore écoulée. Une résiliation reçue trop tôt ne prend pas automatiquement effet à cette date. Vérifiez auprès de l’assureur si et quand le contrat prend fin.',
         timely: 'La résiliation est parvenue à temps pour le terme choisi.',
         late: 'La résiliation est tardive pour le terme choisi. Le prochain terme dépend du contrat ou de l’usage local.',
         invalidOrder: 'La fin du contrat doit être postérieure à son début et les dates doivent être chronologiquement plausibles.',
@@ -440,11 +448,12 @@ function calculateTermination(noticeDate, type, options = {}) {
     if (type.term === 'life') {
         if (!contractStartDate) return null;
         const eligibleFrom = addYears(contractStartDate, 1);
+        const timely = noticeDate >= eligibleFrom;
         return {
-            terminationDate: noticeDate >= eligibleFrom ? noticeDate : eligibleFrom,
+            terminationDate: timely ? noticeDate : null,
             latestNoticeDate: null,
             targetEndDate: null,
-            timely: noticeDate >= eligibleFrom,
+            timely,
             eligibleFrom
         };
     }
@@ -544,14 +553,16 @@ function updateContractInfo() {
 // PDF Export data storage
 let lastKuendigungData = null;
 
-function saveKuendigungData(contractType, noticePeriod, noticeDate, plannedDate, latestNoticeDate, terminationDate) {
+function saveKuendigungData(contractType, noticePeriod, noticeDate, plannedDate, latestNoticeDate, terminationDate, eligibleFrom = null, notes = []) {
     lastKuendigungData = {
         contractType: contractType,
         noticePeriod: noticePeriod,
         noticeDate: noticeDate,
         plannedDate: plannedDate,
         latestNoticeDate: latestNoticeDate,
-        terminationDate: terminationDate
+        terminationDate: terminationDate,
+        eligibleFrom,
+        notes
     };
 }
 
@@ -624,11 +635,14 @@ function handleFormSubmit(e) {
         return;
     }
     const terminationDate = calculation.terminationDate;
+    const lifeTooEarly = type.term === 'life' && !calculation.timely;
 
     // Build period description
     let periodDesc = '';
     if (type.fixedDate) {
         periodDesc = fixedDateDescription(type);
+    } else if (type.term === 'life') {
+        periodDesc = T.lifePeriod;
     } else if (type.custom) {
         periodDesc = `${customMonths} ${T.periodTypes.months}`;
     } else if (type.days) {
@@ -673,12 +687,12 @@ function handleFormSubmit(e) {
                 <td><strong>${formatDateShort(calculation.latestNoticeDate)}</strong></td>
             </tr>` : ''}
             <tr class="result-total">
-                <td><strong>${T.earliestEnd}:</strong></td>
-                <td><strong>${formatDate(terminationDate)}</strong></td>
+                <td><strong>${lifeTooEarly ? T.eligibleFrom : T.earliestEnd}:</strong></td>
+                <td><strong>${formatDate(lifeTooEarly ? calculation.eligibleFrom : terminationDate)}</strong></td>
             </tr>
         </table>
 
-        <div class="timeline-visual">
+        ${lifeTooEarly ? '' : `<div class="timeline-visual">
             <h4 style="margin: 0 0 10px 0; color: #3f606f;">${T.timeline}</h4>
             <div class="timeline-bar">
                 <div class="timeline-point">
@@ -691,14 +705,12 @@ function handleFormSubmit(e) {
                     <small>${T.end}<br>${formatDateShort(terminationDate)}</small>
                 </div>
             </div>
-        </div>
+        </div>`}
     `;
 
     if (type.term === 'target_date' || type.term === 'life') {
         const statusText = type.term === 'life'
-            ? (calculation.timely
-                ? (LANG === 'fr' ? 'Le droit de résiliation selon l’art. 89 LCA est disponible.' : 'Das Kündigungsrecht nach Art. 89 VVG ist verfügbar.')
-                : (LANG === 'fr' ? 'L’année minimale n’est pas encore écoulée; une résiliation anticipée ne doit pas être considérée comme valable sans vérification.' : 'Das Mindestjahr ist noch nicht abgelaufen; eine vorzeitige Kündigung darf ohne Prüfung nicht als wirksam betrachtet werden.'))
+            ? (lifeTooEarly ? T.lifeTooEarly : T.lifeEligible)
             : (calculation.timely ? T.timely : T.late);
         resultHTML += `
             <div class="warning" style="margin-top: 20px;">
@@ -745,9 +757,11 @@ function handleFormSubmit(e) {
         type.name,
         `${periodDesc} ${termDesc}`,
         noticeDate,
-        calculation.targetEndDate || terminationDate,
+        type.term === 'life' ? null : (calculation.targetEndDate || terminationDate),
         calculation.latestNoticeDate,
-        terminationDate
+        terminationDate,
+        lifeTooEarly ? calculation.eligibleFrom : null,
+        lifeTooEarly ? [T.lifeTooEarly] : []
     );
 }
 
